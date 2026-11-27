@@ -11,8 +11,14 @@ import requests
 from flask import Blueprint, Response, current_app, request
 from rkdigi.email_handling import EmailSender
 
+from delta_client import DeltaClient
 from utils.api_requests import APIClient
 from utils.config import (
+    DELTA_AUTH_URL,
+    DELTA_CLIENT_ID,
+    DELTA_CLIENT_SECRET,
+    DELTA_REALM,
+    DELTA_URL,
     KRL_API_KEY,
     KRL_API_URL,
     SMTP_SENDER,
@@ -32,6 +38,14 @@ logger = logging.getLogger(__name__)
 MONTH_NAMES = (
     "januar", "februar", "marts", "april", "maj", "juni",
     "juli", "august", "september", "oktober", "november", "december",
+)
+
+delta_client = DeltaClient(
+    base_url=DELTA_URL,
+    auth_url=DELTA_AUTH_URL,
+    realm=DELTA_REALM,
+    client_id=DELTA_CLIENT_ID,
+    client_secret=DELTA_CLIENT_SECRET,
 )
 
 
@@ -135,15 +149,29 @@ def get_xflow_data() -> Response:
         )
         attachments = []
     else:
+        name = None
+        try:
+            name = delta_client.get_name_by_cpr(cpr=user_cpr)
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            logger.error("Delta name lookup failed using placeholder greeting")
+        else:
+            if not name or not name.strip():
+                logger.info("Delta returned no name, using placeholder greeting")
+
+        greeting = f"Kære {name}," if name and name.strip() else "Kære medarbejder,"
         body = (
-            f"Løngennemsigtighed for {report_month} er vedhæftet.\n"
-            "Læs mere omkring løngennemsigtighed her: https://www.krl.dk/"
+            f"{greeting}\n\n"
+            "Din lønsammenligning er nu genereret og vedhæftet denne e-mail. "
+            "Filen indeholder personoplysninger og bør behandles fortroligt.\n\n"
+            "Har du spørgsmål, er du velkommen til at kontakte Løn og Personale eller Personalejurdisk Team\n\n"
+            "Med venlig hilsen\n"
+            "Randers Kommune"
         )
         attachments = [(f"Loenngennemsigtighed_{report_month}.xlsx", monthly_report)]
 
     _send_email(
         recipients=email_recipients,
-        subject=f"Løngennemsigtighed {report_month}",
+        subject="Din fil er klar" if monthly_report is not None else f"Løngennemsigtighed {report_month}",
         body=body,
         attachments=attachments,
     )
